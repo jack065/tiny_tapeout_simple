@@ -37,9 +37,9 @@ module tt_um_jack065_sg_flag (
         end
     end
 
-    wire hsync   = ~((h_count >= 10'd656) && (h_count < 10'd752));
-    wire vsync   = ~((v_count >= 10'd490) && (v_count < 10'd492));
-    wire visible = (h_count < 10'd640) && (v_count < 10'd480);
+    wire hsync_c   = ~((h_count >= 10'd656) && (h_count < 10'd752));
+    wire vsync_c   = ~((v_count >= 10'd490) && (v_count < 10'd492));
+    wire visible_c = (h_count < 10'd640) && (v_count < 10'd480);
 
     // -------------------------------------------------------------------------
     // DIP Switch Controls & Animation Phase Counter
@@ -65,14 +65,12 @@ module tt_um_jack065_sg_flag (
     end
 
     // -------------------------------------------------------------------------
-    // Compact 3D Smooth Sine Cloth Wave (100% Unsigned Arithmetic)
+    // Stage 1: 3D Smooth Sine Cloth Wave & Coordinate Mapping
     // -------------------------------------------------------------------------
-    // Flag anchored at x_screen = 128..511 (width 384), y_screen = 112 (height 256)
     wire       in_u = !h_count[9] && (h_count[8] || h_count[7]);
     wire [1:0] u_hi = h_count[8:7] - 2'd1;
     wire [8:0] u    = {u_hi, h_count[6:0]};
 
-    // 256-pixel wavelength -> 1.5 smooth sine waves across the 384-pixel flag
     wire [7:0] wave_angle = u[7:0] - phase;
     wire [4:0] sin_idx    = wave_angle[6] ? ~wave_angle[5:1] : wave_angle[5:1];
 
@@ -90,15 +88,12 @@ module tt_um_jack065_sg_flag (
         endcase
     end
 
-    // Unsigned wave [0..62] biased around 31; envelope [0..47] ramps cleanly from pole
     wire [5:0]  wave_u = wave_angle[7] ? (6'd31 - {1'b0, sin_mag}) : (6'd31 + {1'b0, sin_mag});
     wire [5:0]  env_u  = u[8:3];
 
-    // Single compact 6x6 multiplier + shift-subtract baseline (31 * env_u)
     wire [11:0] prod_u = {6'd0, wave_u} * {6'd0, env_u};
     wire [11:0] zero_u = {1'b0, env_u, 5'd0} - {6'd0, env_u};
 
-    // Wind attenuation (max amplitude: Light ±11px, Med ±22px, Strong ±45px)
     wire [6:0] wave_mag_s = (!enable_3d || wind_mode == 2'b00) ? 7'd0 :
                             (wind_mode == 2'b01) ? {2'd0, prod_u[11:7]} :
                             (wind_mode == 2'b10) ? {1'd0, prod_u[11:6]} :
@@ -114,22 +109,51 @@ module tt_um_jack065_sg_flag (
     wire [10:0] v_raw = v_lhs - v_rhs;
     wire        in_v  = (v_lhs >= v_rhs) && (v_raw < 11'd256);
 
-    wire hit_flag = in_u && in_v;
-
-    // Vertical flagpole: x in [118..127], y >= 92
-    wire hit_pole = show_pole && (h_count >= 10'd118) && (h_count < 10'd128) && (v_count >= 10'd92);
-
-    // Rising slope of sine wave (quadrants 0 & 3) faces the light
-    wire fold_lit = (!enable_3d) || (wind_mode == 2'b00) || (env_u < 6'd3) || ~(wave_angle[7] ^ wave_angle[6]);
-
-    wire [7:0] v           = v_raw[7:0];
-    wire       is_top_half = (v < 8'd128);
+    wire hit_flag_c = in_u && in_v;
+    wire hit_pole_c = show_pole && (h_count >= 10'd118) && (h_count < 10'd128) && (v_count >= 10'd92);
+    wire pole_hi_c  = (h_count >= 10'd121) && (h_count <= 10'd123);
+    wire fold_lit_c = (!enable_3d) || (wind_mode == 2'b00) || (env_u < 6'd3) || ~(wave_angle[7] ^ wave_angle[6]);
 
     // -------------------------------------------------------------------------
-    // A. Crescent Moon (Exact Zero-Multiplier Horizontal Span LUT)
-    //    Outer (74,64) R=46 minus Inner (90,64) R=42, symmetric around v=64
+    // Pipeline Register (Keeps hsync/vsync locked with pixel coordinates)
     // -------------------------------------------------------------------------
-    wire [7:0] ady          = (v >= 8'd64) ? (v - 8'd64) : (8'd64 - v);
+    reg       hsync_d, vsync_d, visible_d;
+    reg       hit_flag_d, hit_pole_d, pole_hi_d, v_bottom_d, fold_lit_d;
+    reg [8:0] u_d;
+    reg [7:0] v_d;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            hsync_d    <= 1'b1;
+            vsync_d    <= 1'b1;
+            visible_d  <= 1'b0;
+            hit_flag_d <= 1'b0;
+            hit_pole_d <= 1'b0;
+            pole_hi_d  <= 1'b0;
+            v_bottom_d <= 1'b0;
+            fold_lit_d <= 1'b1;
+            u_d        <= 9'd0;
+            v_d        <= 8'd0;
+        end else begin
+            hsync_d    <= hsync_c;
+            vsync_d    <= vsync_c;
+            visible_d  <= visible_c;
+            hit_flag_d <= hit_flag_c;
+            hit_pole_d <= hit_pole_c;
+            pole_hi_d  <= pole_hi_c;
+            v_bottom_d <= (v_count >= 10'd240);
+            fold_lit_d <= fold_lit_c;
+            u_d        <= u;
+            v_d        <= v_raw[7:0];
+        end
+    end
+
+    // -------------------------------------------------------------------------
+    // Stage 2: Crescent Moon, Stars & RGB Color Generation
+    // -------------------------------------------------------------------------
+    wire is_top_half = (v_d < 8'd128);
+
+    wire [7:0] ady          = (v_d >= 8'd64) ? (v_d - 8'd64) : (8'd64 - v_d);
     wire       ady_in_range = (ady < 8'd46);
 
     reg [6:0] cres_min;
@@ -174,25 +198,22 @@ module tt_um_jack065_sg_flag (
         endcase
     end
 
-    wire in_crescent = is_top_half && ady_in_range && (u[8:7] == 2'b00) &&
-                       (u[6:0] >= cres_min) && (u[6:0] <= cres_max);
+    wire in_crescent = is_top_half && ady_in_range && (u_d[8:7] == 2'b00) &&
+                       (u_d[6:0] >= cres_min) && (u_d[6:0] <= cres_max);
 
-    // -------------------------------------------------------------------------
-    // B. Five Stars via Single Shared Star Evaluator (Disjoint Region Mux)
-    // -------------------------------------------------------------------------
     reg [8:0] star_cx;
     reg [7:0] star_cy;
     always @(*) begin
-        if (v < 8'd48) begin
+        if (v_d < 8'd48) begin
             star_cx = 9'd116; star_cy = 8'd38; // S0 (Top)
-        end else if (v < 8'd72) begin
-            if (u < 9'd116) begin
+        end else if (v_d < 8'd72) begin
+            if (u_d < 9'd116) begin
                 star_cx = 9'd91;  star_cy = 8'd56; // S4 (Upper Left)
             end else begin
                 star_cx = 9'd141; star_cy = 8'd56; // S1 (Upper Right)
             end
         end else begin
-            if (u < 9'd116) begin
+            if (u_d < 9'd116) begin
                 star_cx = 9'd101; star_cy = 8'd85; // S3 (Lower Left)
             end else begin
                 star_cx = 9'd131; star_cy = 8'd85; // S2 (Lower Right)
@@ -202,8 +223,8 @@ module tt_um_jack065_sg_flag (
 
     wire in_any_star;
     sg_star_eval star_shared (
-        .u   (u),
-        .v   (v),
+        .u   (u_d),
+        .v   (v_d),
         .cx  (star_cx),
         .cy  (star_cy),
         .hit (in_any_star)
@@ -212,36 +233,45 @@ module tt_um_jack065_sg_flag (
     wire is_white_emblem = in_crescent || (is_top_half && in_any_star);
 
     reg [1:0] r, g, b;
-
     always @(*) begin
-        if (!visible) begin
+        if (!visible_d) begin
             r = 2'b00; g = 2'b00; b = 2'b00;
-        end else if (hit_flag) begin
+        end else if (hit_flag_d) begin
             if (!is_top_half || is_white_emblem) begin
-                r = fold_lit ? 2'b11 : 2'b10;
-                g = fold_lit ? 2'b11 : 2'b10;
-                b = fold_lit ? 2'b11 : 2'b10;
+                r = fold_lit_d ? 2'b11 : 2'b10;
+                g = fold_lit_d ? 2'b11 : 2'b10;
+                b = fold_lit_d ? 2'b11 : 2'b10;
             end else begin
-                r = fold_lit ? 2'b11 : 2'b10;
+                r = fold_lit_d ? 2'b11 : 2'b10;
                 g = 2'b00;
                 b = 2'b00;
             end
-        end else if (hit_pole) begin
-            if (h_count >= 10'd121 && h_count <= 10'd123) begin
+        end else if (hit_pole_d) begin
+            if (pole_hi_d) begin
                 r = 2'b11; g = 2'b11; b = 2'b11;
             end else begin
                 r = 2'b01; g = 2'b01; b = 2'b01;
             end
         end else begin
-            // Sky background gradient
             r = 2'b01;
-            g = (v_count < 10'd240) ? 2'b10 : 2'b11;
+            g = v_bottom_d ? 2'b11 : 2'b10;
             b = 2'b11;
         end
     end
 
-    // TinyVGA Pmod standard pinout
-    assign uo_out = {hsync, b[0], g[0], r[0], vsync, b[1], g[1], r[1]};
+    // -------------------------------------------------------------------------
+    // Registered TinyVGA Pmod Output (Eliminates Output Delay & DAC Skew)
+    // -------------------------------------------------------------------------
+    reg [7:0] uo_out_reg;
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            uo_out_reg <= 8'b1000_1000; // hsync=1, vsync=1 (inactive), RGB=0
+        end else begin
+            uo_out_reg <= {hsync_d, b[0], g[0], r[0], vsync_d, b[1], g[1], r[1]};
+        end
+    end
+
+    assign uo_out = uo_out_reg;
 
     // Sink unused bits to satisfy Verilator UNUSEDSIGNAL
     wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle[0], prod_u[4:0], zero_u[4:0], 1'b0};
