@@ -65,103 +65,151 @@ module tt_um_jack065_sg_flag (
     end
 
     // -------------------------------------------------------------------------
-    // 3D Smooth Sine Cloth Wave & Projection
+    // Compact 3D Smooth Sine Cloth Wave (100% Unsigned Arithmetic)
     // -------------------------------------------------------------------------
-    // Flag world dimensions:
-    //   X (width)  : 384 units (u in [0..383], aspect ratio 3)
-    //   Y (height) : 256 units (v in [0..255], aspect ratio 2 -> 384:256 = 3:2)
-    //   Anchored at flagpole x_screen = 128, top y_screen = 112.
-    wire signed [10:0] sx = $signed({1'b0, h_count}) - 11'sd128;
-    wire signed [10:0] sy = $signed({1'b0, v_count}) - 11'sd112;
+    // Flag anchored at x_screen = 128..511 (width 384), y_screen = 112 (height 256)
+    wire       in_u = !h_count[9] && (h_count[8] || h_count[7]);
+    wire [1:0] u_hi = h_count[8:7] - 2'd1;
+    wire [8:0] u    = {u_hi, h_count[6:0]};
 
     // 256-pixel wavelength -> 1.5 smooth sine waves across the 384-pixel flag
-    wire [7:0] wave_angle = sx[7:0] - phase;
-    wire [5:0] sin_idx    = wave_angle[6] ? ~wave_angle[5:0] : wave_angle[5:0];
+    wire [7:0] wave_angle = u[7:0] - phase;
+    wire [4:0] sin_idx    = wave_angle[6] ? ~wave_angle[5:1] : wave_angle[5:1];
 
-    reg [5:0] sin_mag;
+    reg [4:0] sin_mag;
     always @(*) begin
         case (sin_idx)
-            6'd0:  sin_mag = 6'd0;  6'd1:  sin_mag = 6'd2;  6'd2:  sin_mag = 6'd3;  6'd3:  sin_mag = 6'd5;
-            6'd4:  sin_mag = 6'd6;  6'd5:  sin_mag = 6'd8;  6'd6:  sin_mag = 6'd9;  6'd7:  sin_mag = 6'd11;
-            6'd8:  sin_mag = 6'd12; 6'd9:  sin_mag = 6'd14; 6'd10: sin_mag = 6'd16; 6'd11: sin_mag = 6'd17;
-            6'd12: sin_mag = 6'd19; 6'd13: sin_mag = 6'd20; 6'd14: sin_mag = 6'd22; 6'd15: sin_mag = 6'd23;
-            6'd16: sin_mag = 6'd24; 6'd17: sin_mag = 6'd26; 6'd18: sin_mag = 6'd27; 6'd19: sin_mag = 6'd29;
-            6'd20: sin_mag = 6'd30; 6'd21: sin_mag = 6'd32; 6'd22: sin_mag = 6'd33; 6'd23: sin_mag = 6'd34;
-            6'd24: sin_mag = 6'd35; 6'd25: sin_mag = 6'd37; 6'd26: sin_mag = 6'd38; 6'd27: sin_mag = 6'd39;
-            6'd28: sin_mag = 6'd40; 6'd29: sin_mag = 6'd42; 6'd30: sin_mag = 6'd43; 6'd31: sin_mag = 6'd44;
-            6'd32: sin_mag = 6'd45; 6'd33: sin_mag = 6'd46; 6'd34: sin_mag = 6'd47; 6'd35: sin_mag = 6'd48;
-            6'd36: sin_mag = 6'd49; 6'd37: sin_mag = 6'd50; 6'd38: sin_mag = 6'd51; 6'd39: sin_mag = 6'd52;
-            6'd40: sin_mag = 6'd53; 6'd41: sin_mag = 6'd54; 6'd42: sin_mag = 6'd55; 6'd43: sin_mag = 6'd55;
-            6'd44: sin_mag = 6'd56; 6'd45: sin_mag = 6'd57; 6'd46: sin_mag = 6'd57; 6'd47: sin_mag = 6'd58;
-            6'd48: sin_mag = 6'd59; 6'd49: sin_mag = 6'd59; 6'd50: sin_mag = 6'd60; 6'd51: sin_mag = 6'd60;
-            6'd52: sin_mag = 6'd61; 6'd53: sin_mag = 6'd61; 6'd54: sin_mag = 6'd61; 6'd55: sin_mag = 6'd62;
-            6'd56: sin_mag = 6'd62; 6'd57: sin_mag = 6'd62; 6'd58: sin_mag = 6'd63; 6'd59: sin_mag = 6'd63;
-            6'd60: sin_mag = 6'd63; 6'd61: sin_mag = 6'd63; 6'd62: sin_mag = 6'd63; 6'd63: sin_mag = 6'd63;
+            5'd0:  sin_mag = 5'd0;  5'd1:  sin_mag = 5'd2;  5'd2:  sin_mag = 5'd3;  5'd3:  sin_mag = 5'd5;
+            5'd4:  sin_mag = 5'd6;  5'd5:  sin_mag = 5'd8;  5'd6:  sin_mag = 5'd9;  5'd7:  sin_mag = 5'd10;
+            5'd8:  sin_mag = 5'd12; 5'd9:  sin_mag = 5'd13; 5'd10: sin_mag = 5'd15; 5'd11: sin_mag = 5'd16;
+            5'd12: sin_mag = 5'd17; 5'd13: sin_mag = 5'd18; 5'd14: sin_mag = 5'd20; 5'd15: sin_mag = 5'd21;
+            5'd16: sin_mag = 5'd22; 5'd17: sin_mag = 5'd23; 5'd18: sin_mag = 5'd24; 5'd19: sin_mag = 5'd25;
+            5'd20: sin_mag = 5'd26; 5'd21: sin_mag = 5'd27; 5'd22: sin_mag = 5'd27; 5'd23: sin_mag = 5'd28;
+            5'd24: sin_mag = 5'd29; 5'd25: sin_mag = 5'd29; 5'd26: sin_mag = 5'd30; 5'd27: sin_mag = 5'd30;
+            5'd28: sin_mag = 5'd30; 5'd29: sin_mag = 5'd31; 5'd30: sin_mag = 5'd31; 5'd31: sin_mag = 5'd31;
         endcase
     end
 
-    wire signed [6:0] sin_val = wave_angle[7] ? -$signed({1'b0, sin_mag}) : $signed({1'b0, sin_mag});
+    // Unsigned wave [0..62] biased around 31; envelope [0..47] ramps cleanly from pole
+    wire [5:0]  wave_u = wave_angle[7] ? (6'd31 - {1'b0, sin_mag}) : (6'd31 + {1'b0, sin_mag});
+    wire [5:0]  env_u  = u[8:3];
 
-    // Per-pixel smooth distance envelope: 0 at flagpole, 384 at fly edge (no 8px steps)
-    wire [8:0] env = (sx < 11'sd0)    ? 9'd0   :
-                     (sx >= 11'sd384) ? 9'd384 : sx[8:0];
+    // Single compact 6x6 multiplier + shift-subtract baseline (31 * env_u)
+    wire [11:0] prod_u = {6'd0, wave_u} * {6'd0, env_u};
+    wire [11:0] zero_u = {1'b0, env_u, 5'd0} - {6'd0, env_u};
 
-    // Full-width signed product: [-63..63] * [0..384] = [-24192..24192] (fits in 16b signed)
-    wire signed [15:0] sin_ext = {{9{sin_val[6]}}, sin_val};
-    wire signed [15:0] env_ext = {7'b0, env};
-    wire signed [15:0] raw_z   = sin_ext * env_ext;
+    // Wind attenuation (max amplitude: Light ±11px, Med ±22px, Strong ±45px)
+    wire [6:0] wave_mag_s = (!enable_3d || wind_mode == 2'b00) ? 7'd0 :
+                            (wind_mode == 2'b01) ? {2'd0, prod_u[11:7]} :
+                            (wind_mode == 2'b10) ? {1'd0, prod_u[11:6]} :
+                                                   prod_u[11:5];
 
-    // Apply wind speed attenuation (max amplitude: Light ±11px, Med ±23px, Strong ±47px)
-    wire signed [15:0] z_scaled = (!enable_3d || wind_mode == 2'b00) ? 16'sd0 :
-                                  (wind_mode == 2'b01) ? (raw_z >>> 11) :
-                                  (wind_mode == 2'b10) ? (raw_z >>> 10) :
-                                                         (raw_z >>> 9);
+    wire [6:0] zero_mag_s = (!enable_3d || wind_mode == 2'b00) ? 7'd0 :
+                            (wind_mode == 2'b01) ? {2'd0, zero_u[11:7]} :
+                            (wind_mode == 2'b10) ? {1'd0, zero_u[11:6]} :
+                                                   zero_u[11:5];
 
-    // Uniform 11-bit signed displacement
-    wire signed [10:0] z_disp  = z_scaled[10:0];
-    wire signed [10:0] u_coord = sx + (z_disp >>> 2); // Subtle horizontal foreshortening
-    wire signed [10:0] v_coord = sy + z_disp;         // Smooth vertical wave undulation
+    wire [10:0] v_lhs = {1'b0, v_count} + {4'd0, wave_mag_s};
+    wire [10:0] v_rhs = 11'd112         + {4'd0, zero_mag_s};
+    wire [10:0] v_raw = v_lhs - v_rhs;
+    wire        in_v  = (v_lhs >= v_rhs) && (v_raw < 11'd256);
 
-    // Check if pixel intersects the 384 x 256 flag bounds
-    wire hit_flag = (u_coord >= 11'sd0) && (u_coord < 11'sd384) &&
-                    (v_coord >= 11'sd0) && (v_coord < 11'sd256);
+    wire hit_flag = in_u && in_v;
 
-    // Check if pixel hits the vertical flagpole (x in [-10..-1], y >= -20)
-    wire hit_pole = show_pole && (sx >= -11'sd10) && (sx < 11'sd0) && (sy >= -11'sd20);
+    // Vertical flagpole: x in [118..127], y >= 92
+    wire hit_pole = show_pole && (h_count >= 10'd118) && (h_count < 10'd128) && (v_count >= 10'd92);
 
-    // -------------------------------------------------------------------------
-    // Surface Normal Derivative & Fold Shading
-    // -------------------------------------------------------------------------
     // Rising slope of sine wave (quadrants 0 & 3) faces the light
-    wire fold_lit = (!enable_3d) || (wind_mode == 2'b00) || (env < 9'd24) || ~(wave_angle[7] ^ wave_angle[6]);
+    wire fold_lit = (!enable_3d) || (wind_mode == 2'b00) || (env_u < 6'd3) || ~(wave_angle[7] ^ wave_angle[6]);
 
-    wire [8:0] u = u_coord[8:0];
-    wire [7:0] v = v_coord[7:0];
+    wire [7:0] v           = v_raw[7:0];
+    wire       is_top_half = (v < 8'd128);
 
-    // Top half (v < 128) is Red; Bottom half (v >= 128) is White
-    wire is_top_half = (v < 8'd128);
+    // -------------------------------------------------------------------------
+    // A. Crescent Moon (Exact Zero-Multiplier Horizontal Span LUT)
+    //    Outer (74,64) R=46 minus Inner (90,64) R=42, symmetric around v=64
+    // -------------------------------------------------------------------------
+    wire [7:0] ady          = (v >= 8'd64) ? (v - 8'd64) : (8'd64 - v);
+    wire       ady_in_range = (ady < 8'd46);
 
-    // --- A. Crescent Moon (CSG subtraction of two circles in canton) ---
-    wire signed [9:0] dx1 = $signed({1'b0, u}) - 10'sd74;
-    wire signed [9:0] dy1 = $signed({2'b0, v}) - 10'sd64;
-    wire signed [9:0] dx2 = $signed({1'b0, u}) - 10'sd90;
+    reg [6:0] cres_min;
+    reg [6:0] cres_max;
+    always @(*) begin
+        case (ady[5:0])
+            6'd0,  6'd1,  6'd2,  6'd3,  6'd4,
+            6'd5,  6'd6,  6'd7,  6'd8,  6'd9:  begin cres_min = 7'd29; cres_max = 7'd48; end
+            6'd10, 6'd11, 6'd12:               begin cres_min = 7'd30; cres_max = 7'd49; end
+            6'd13:                             begin cres_min = 7'd30; cres_max = 7'd50; end
+            6'd14, 6'd15:                      begin cres_min = 7'd31; cres_max = 7'd50; end
+            6'd16:                             begin cres_min = 7'd31; cres_max = 7'd51; end
+            6'd17:                             begin cres_min = 7'd32; cres_max = 7'd51; end
+            6'd18:                             begin cres_min = 7'd32; cres_max = 7'd52; end
+            6'd19:                             begin cres_min = 7'd33; cres_max = 7'd52; end
+            6'd20:                             begin cres_min = 7'd33; cres_max = 7'd53; end
+            6'd21:                             begin cres_min = 7'd34; cres_max = 7'd53; end
+            6'd22:                             begin cres_min = 7'd34; cres_max = 7'd54; end
+            6'd23:                             begin cres_min = 7'd35; cres_max = 7'd54; end
+            6'd24:                             begin cres_min = 7'd35; cres_max = 7'd55; end
+            6'd25:                             begin cres_min = 7'd36; cres_max = 7'd56; end
+            6'd26, 6'd27:                      begin cres_min = 7'd37; cres_max = 7'd57; end
+            6'd28:                             begin cres_min = 7'd38; cres_max = 7'd58; end
+            6'd29:                             begin cres_min = 7'd39; cres_max = 7'd59; end
+            6'd30:                             begin cres_min = 7'd40; cres_max = 7'd60; end
+            6'd31:                             begin cres_min = 7'd41; cres_max = 7'd61; end
+            6'd32:                             begin cres_min = 7'd41; cres_max = 7'd62; end
+            6'd33:                             begin cres_min = 7'd42; cres_max = 7'd64; end
+            6'd34:                             begin cres_min = 7'd44; cres_max = 7'd65; end
+            6'd35:                             begin cres_min = 7'd45; cres_max = 7'd66; end
+            6'd36:                             begin cres_min = 7'd46; cres_max = 7'd68; end
+            6'd37:                             begin cres_min = 7'd47; cres_max = 7'd70; end
+            6'd38:                             begin cres_min = 7'd49; cres_max = 7'd72; end
+            6'd39:                             begin cres_min = 7'd50; cres_max = 7'd74; end
+            6'd40:                             begin cres_min = 7'd52; cres_max = 7'd77; end
+            6'd41:                             begin cres_min = 7'd54; cres_max = 7'd80; end
+            6'd42:                             begin cres_min = 7'd56; cres_max = 7'd92; end
+            6'd43:                             begin cres_min = 7'd58; cres_max = 7'd90; end
+            6'd44:                             begin cres_min = 7'd61; cres_max = 7'd87; end
+            6'd45:                             begin cres_min = 7'd65; cres_max = 7'd83; end
+            default:                           begin cres_min = 7'd127; cres_max = 7'd0; end
+        endcase
+    end
 
-    wire [17:0] d1_sq = (dx1 * dx1) + (dy1 * dy1);
-    wire [17:0] d2_sq = (dx2 * dx2) + (dy1 * dy1);
+    wire in_crescent = is_top_half && ady_in_range && (u[8:7] == 2'b00) &&
+                       (u[6:0] >= cres_min) && (u[6:0] <= cres_max);
 
-    wire in_crescent = is_top_half && (d1_sq < 18'd2116) && (d2_sq >= 18'd1764);
+    // -------------------------------------------------------------------------
+    // B. Five Stars via Single Shared Star Evaluator (Disjoint Region Mux)
+    // -------------------------------------------------------------------------
+    reg [8:0] star_cx;
+    reg [7:0] star_cy;
+    always @(*) begin
+        if (v < 8'd48) begin
+            star_cx = 9'd116; star_cy = 8'd38; // S0 (Top)
+        end else if (v < 8'd72) begin
+            if (u < 9'd116) begin
+                star_cx = 9'd91;  star_cy = 8'd56; // S4 (Upper Left)
+            end else begin
+                star_cx = 9'd141; star_cy = 8'd56; // S1 (Upper Right)
+            end
+        end else begin
+            if (u < 9'd116) begin
+                star_cx = 9'd101; star_cy = 8'd85; // S3 (Lower Left)
+            end else begin
+                star_cx = 9'd131; star_cy = 8'd85; // S2 (Lower Right)
+            end
+        end
+    end
 
-    // --- B. Five Stars Arranged in a Pentagon ---
-    wire in_star0, in_star1, in_star2, in_star3, in_star4;
+    wire in_any_star;
+    sg_star_eval star_shared (
+        .u   (u),
+        .v   (v),
+        .cx  (star_cx),
+        .cy  (star_cy),
+        .hit (in_any_star)
+    );
 
-    sg_star_eval star0 (.u(u), .v(v), .cx(9'd116), .cy(8'd38), .hit(in_star0));
-    sg_star_eval star1 (.u(u), .v(v), .cx(9'd141), .cy(8'd56), .hit(in_star1));
-    sg_star_eval star2 (.u(u), .v(v), .cx(9'd131), .cy(8'd85), .hit(in_star2));
-    sg_star_eval star3 (.u(u), .v(v), .cx(9'd101), .cy(8'd85), .hit(in_star3));
-    sg_star_eval star4 (.u(u), .v(v), .cx(9'd91),  .cy(8'd56), .hit(in_star4));
-
-    wire in_any_star     = is_top_half && (in_star0 || in_star1 || in_star2 || in_star3 || in_star4);
-    wire is_white_emblem = in_crescent || in_any_star;
+    wire is_white_emblem = in_crescent || (is_top_half && in_any_star);
 
     reg [1:0] r, g, b;
 
@@ -179,7 +227,7 @@ module tt_um_jack065_sg_flag (
                 b = 2'b00;
             end
         end else if (hit_pole) begin
-            if (sx >= -11'sd7 && sx <= -11'sd5) begin
+            if (h_count >= 10'd121 && h_count <= 10'd123) begin
                 r = 2'b11; g = 2'b11; b = 2'b11;
             end else begin
                 r = 2'b01; g = 2'b01; b = 2'b01;
@@ -196,12 +244,12 @@ module tt_um_jack065_sg_flag (
     assign uo_out = {hsync, b[0], g[0], r[0], vsync, b[1], g[1], r[1]};
 
     // Sink unused bits to satisfy Verilator UNUSEDSIGNAL
-    wire _unused = &{ena, ui_in[7:4], uio_in, z_scaled[15:11], 1'b0};
+    wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle[0], prod_u[4:0], zero_u[4:0], 1'b0};
 
 endmodule
 
 // =============================================================================
-// Compact 5-Pointed Star Evaluator (15x15 Bounding Box Bitmap)
+// Compact Horizontally-Symmetric 5-Pointed Star Evaluator (15x15 -> 15x8 ROM)
 // =============================================================================
 module sg_star_eval (
     input  wire [8:0] u,
@@ -210,41 +258,44 @@ module sg_star_eval (
     input  wire [7:0] cy,
     output reg        hit
 );
-    wire signed [9:0] dx = $signed({1'b0, u}) - $signed({1'b0, cx});
-    wire signed [8:0] dy = $signed({1'b0, v}) - $signed({1'b0, cy});
+    wire [9:0] u_off = {1'b0, u} + 10'd7;
+    wire [8:0] v_off = {1'b0, v} + 9'd7;
 
-    wire in_box = (dx >= -10'sd7) && (dx <= 10'sd7) &&
-                  (dy >= -9'sd7)  && (dy <= 9'sd7);
+    wire in_box = (u_off >= {1'b0, cx}) && (u_off <= {1'b0, cx} + 10'd14) &&
+                  (v_off >= {1'b0, cy}) && (v_off <= {1'b0, cy} + 9'd14);
 
-    wire signed [8:0] dy_off = dy + 9'sd7;
-    wire signed [9:0] dx_off = dx + 10'sd7;
+    wire [9:0] col_full = u_off - {1'b0, cx};
+    wire [8:0] row_full = v_off - {1'b0, cy};
 
-    wire [3:0] row = dy_off[3:0];
-    wire [3:0] col = dx_off[3:0];
+    wire [3:0] col = col_full[3:0];
+    wire [3:0] row = row_full[3:0];
 
-    wire _unused_star = &{dy_off[8:4], dx_off[9:4], 1'b0};
+    // Fold horizontally around center column (col == 7 -> dist_c == 0)
+    wire [3:0] dist_c_full = (col >= 4'd7) ? (col - 4'd7) : (4'd7 - col);
+    wire [2:0] dist_c      = dist_c_full[2:0];
 
-    reg [14:0] star_row;
+    wire _unused_star = &{col_full[9:4], row_full[8:4], dist_c_full[3], 1'b0};
+
+    reg [7:0] star_half_row;
     always @(*) begin
         case (row)
-            4'd0:  star_row = 15'b000000010000000;
-            4'd1:  star_row = 15'b000000010000000;
-            4'd2:  star_row = 15'b000000111000000;
-            4'd3:  star_row = 15'b000000111000000;
-            4'd4:  star_row = 15'b000001111100000;
-            4'd5:  star_row = 15'b111111111111111;
-            4'd6:  star_row = 15'b011111111111110;
-            4'd7:  star_row = 15'b001111111111100;
-            4'd8:  star_row = 15'b000111111111000;
-            4'd9:  star_row = 15'b000111111111000;
-            4'd10: star_row = 15'b001111101111100;
-            4'd11: star_row = 15'b001110000011100;
-            4'd12: star_row = 15'b011000000000110;
-            4'd13: star_row = 15'b010000000000010;
-            4'd14: star_row = 15'b000000000000000;
-            default: star_row = 15'd0;
+            4'd0:  star_half_row = 8'b00000001;
+            4'd1:  star_half_row = 8'b00000001;
+            4'd2:  star_half_row = 8'b00000011;
+            4'd3:  star_half_row = 8'b00000011;
+            4'd4:  star_half_row = 8'b00000111;
+            4'd5:  star_half_row = 8'b11111111;
+            4'd6:  star_half_row = 8'b01111111;
+            4'd7:  star_half_row = 8'b00111111;
+            4'd8:  star_half_row = 8'b00011111;
+            4'd9:  star_half_row = 8'b00011111;
+            4'd10: star_half_row = 8'b00111110;
+            4'd11: star_half_row = 8'b00111000;
+            4'd12: star_half_row = 8'b01100000;
+            4'd13: star_half_row = 8'b01000000;
+            default: star_half_row = 8'b00000000;
         endcase
 
-        hit = in_box ? star_row[4'd14 - col] : 1'b0;
+        hit = in_box ? star_half_row[dist_c] : 1'b0;
     end
 endmodule
