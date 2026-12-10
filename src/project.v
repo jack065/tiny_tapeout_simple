@@ -14,6 +14,9 @@ module tt_um_jack065_sg_flag (
     assign uio_out = 8'b0;
     assign uio_oe  = 8'b0;
 
+    // List all unused inputs to prevent Verilator UNUSEDSIGNAL warnings
+    wire _unused = &{ena, ui_in[7:4], uio_in, 1'b0};
+
     reg [9:0] h_count;
     reg [9:0] v_count;
 
@@ -107,7 +110,7 @@ module tt_um_jack065_sg_flag (
 
     // Perspective foreshortening: rays hitting parts of the cloth displaced in Z
     // shift slightly in apparent U and V, creating authentic 3D cloth folds
-    wire signed [10:0] u_coord = sx + (z_disp >>> 1);
+    wire signed [10:0] u_coord = sx + ({z_disp[9], z_disp} >>> 1);
     // wire signed [10:0] v_coord = sy + (z_disp >>> 1) + ((z_disp * (sy - 11'sd128)) >>> 7);
     wire signed [10:0] v_coord = sy + ((z_disp * (sy - 11'sd128)) >>> 9);
 
@@ -217,8 +220,11 @@ module sg_star_eval (
     wire in_box = (dx >= -10'sd7) && (dx <= 10'sd7) &&
                   (dy >= -9'sd7)  && (dy <= 9'sd7);
 
-    wire [3:0] row = dy + 9'sd7;
-    wire [3:0] col = dx + 10'sd7;
+    wire signed [8:0] dy_off = dy + 9'sd7;
+    wire signed [9:0] dx_off = dx + 10'sd7;
+
+    wire [3:0] row = dy_off[3:0];
+    wire [3:0] col = dx_off[3:0];
 
     reg [14:0] star_row;
     always @(*) begin
