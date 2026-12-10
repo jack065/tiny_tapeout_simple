@@ -37,10 +37,6 @@ module tt_um_jack065_sg_flag (
         end
     end
 
-    wire hsync_c   = ~((h_count >= 10'd656) && (h_count < 10'd752));
-    wire vsync_c   = ~((v_count >= 10'd490) && (v_count < 10'd492));
-    wire visible_c = (h_count < 10'd640) && (v_count < 10'd480);
-
     // -------------------------------------------------------------------------
     // DIP Switch Controls & Animation Phase Counter
     // -------------------------------------------------------------------------
@@ -65,96 +61,186 @@ module tt_um_jack065_sg_flag (
     end
 
     // -------------------------------------------------------------------------
-    // Stage 1: 3D Smooth Sine Cloth Wave & Coordinate Mapping
+    // Stage 1: Sine LUT, Envelope & Sync Generation
     // -------------------------------------------------------------------------
-    wire       in_u = !h_count[9] && (h_count[8] || h_count[7]);
-    wire [1:0] u_hi = h_count[8:7] - 2'd1;
-    wire [8:0] u    = {u_hi, h_count[6:0]};
+    wire       in_u_c = !h_count[9] && (h_count[8] || h_count[7]);
+    wire [1:0] u_hi_c = h_count[8:7] - 2'd1;
+    wire [8:0] u_c    = {u_hi_c, h_count[6:0]};
 
-    wire [7:0] wave_angle = u[7:0] - phase;
-    wire [4:0] sin_idx    = wave_angle[6] ? ~wave_angle[5:1] : wave_angle[5:1];
+    wire [7:0] wave_angle_c = u_c[7:0] - phase;
+    wire [4:0] sin_idx_c    = wave_angle_c[6] ? ~wave_angle_c[5:1] : wave_angle_c[5:1];
 
-    reg [4:0] sin_mag;
+    reg [4:0] sin_mag_c;
     always @(*) begin
-        case (sin_idx)
-            5'd0:  sin_mag = 5'd0;  5'd1:  sin_mag = 5'd2;  5'd2:  sin_mag = 5'd3;  5'd3:  sin_mag = 5'd5;
-            5'd4:  sin_mag = 5'd6;  5'd5:  sin_mag = 5'd8;  5'd6:  sin_mag = 5'd9;  5'd7:  sin_mag = 5'd10;
-            5'd8:  sin_mag = 5'd12; 5'd9:  sin_mag = 5'd13; 5'd10: sin_mag = 5'd15; 5'd11: sin_mag = 5'd16;
-            5'd12: sin_mag = 5'd17; 5'd13: sin_mag = 5'd18; 5'd14: sin_mag = 5'd20; 5'd15: sin_mag = 5'd21;
-            5'd16: sin_mag = 5'd22; 5'd17: sin_mag = 5'd23; 5'd18: sin_mag = 5'd24; 5'd19: sin_mag = 5'd25;
-            5'd20: sin_mag = 5'd26; 5'd21: sin_mag = 5'd27; 5'd22: sin_mag = 5'd27; 5'd23: sin_mag = 5'd28;
-            5'd24: sin_mag = 5'd29; 5'd25: sin_mag = 5'd29; 5'd26: sin_mag = 5'd30; 5'd27: sin_mag = 5'd30;
-            5'd28: sin_mag = 5'd30; 5'd29: sin_mag = 5'd31; 5'd30: sin_mag = 5'd31; 5'd31: sin_mag = 5'd31;
+        case (sin_idx_c)
+            5'd0:  sin_mag_c = 5'd0;  5'd1:  sin_mag_c = 5'd2;  5'd2:  sin_mag_c = 5'd3;  5'd3:  sin_mag_c = 5'd5;
+            5'd4:  sin_mag_c = 5'd6;  5'd5:  sin_mag_c = 5'd8;  5'd6:  sin_mag_c = 5'd9;  5'd7:  sin_mag_c = 5'd10;
+            5'd8:  sin_mag_c = 5'd12; 5'd9:  sin_mag_c = 5'd13; 5'd10: sin_mag_c = 5'd15; 5'd11: sin_mag_c = 5'd16;
+            5'd12: sin_mag_c = 5'd17; 5'd13: sin_mag_c = 5'd18; 5'd14: sin_mag_c = 5'd20; 5'd15: sin_mag_c = 5'd21;
+            5'd16: sin_mag_c = 5'd22; 5'd17: sin_mag_c = 5'd23; 5'd18: sin_mag_c = 5'd24; 5'd19: sin_mag_c = 5'd25;
+            5'd20: sin_mag_c = 5'd26; 5'd21: sin_mag_c = 5'd27; 5'd22: sin_mag_c = 5'd27; 5'd23: sin_mag_c = 5'd28;
+            5'd24: sin_mag_c = 5'd29; 5'd25: sin_mag_c = 5'd29; 5'd26: sin_mag_c = 5'd30; 5'd27: sin_mag_c = 5'd30;
+            5'd28: sin_mag_c = 5'd30; 5'd29: sin_mag_c = 5'd31; 5'd30: sin_mag_c = 5'd31; 5'd31: sin_mag_c = 5'd31;
         endcase
     end
 
-    wire [5:0]  wave_u = wave_angle[7] ? (6'd31 - {1'b0, sin_mag}) : (6'd31 + {1'b0, sin_mag});
-    wire [5:0]  env_u  = u[8:3];
+    wire [5:0]  wave_u_c   = wave_angle_c[7] ? (6'd31 - {1'b0, sin_mag_c}) : (6'd31 + {1'b0, sin_mag_c});
+    wire [5:0]  env_u_c    = u_c[8:3];
+    wire [11:0] zero_u_c   = {1'b0, env_u_c, 5'd0} - {6'd0, env_u_c};
+    wire        fold_lit_c = (!enable_3d) || (wind_mode == 2'b00) || (env_u_c < 6'd3) || ~(wave_angle_c[7] ^ wave_angle_c[6]);
 
-    wire [11:0] prod_u = {6'd0, wave_u} * {6'd0, env_u};
-    wire [11:0] zero_u = {1'b0, env_u, 5'd0} - {6'd0, env_u};
-
-    wire [6:0] wave_mag_s = (!enable_3d || wind_mode == 2'b00) ? 7'd0 :
-                            (wind_mode == 2'b01) ? {2'd0, prod_u[11:7]} :
-                            (wind_mode == 2'b10) ? {1'd0, prod_u[11:6]} :
-                                                   prod_u[11:5];
-
-    wire [6:0] zero_mag_s = (!enable_3d || wind_mode == 2'b00) ? 7'd0 :
-                            (wind_mode == 2'b01) ? {2'd0, zero_u[11:7]} :
-                            (wind_mode == 2'b10) ? {1'd0, zero_u[11:6]} :
-                                                   zero_u[11:5];
-
-    wire [10:0] v_lhs = {1'b0, v_count} + {4'd0, wave_mag_s};
-    wire [10:0] v_rhs = 11'd112         + {4'd0, zero_mag_s};
-    wire [10:0] v_raw = v_lhs - v_rhs;
-    wire        in_v  = (v_lhs >= v_rhs) && (v_raw < 11'd256);
-
-    wire hit_flag_c = in_u && in_v;
     wire hit_pole_c = show_pole && (h_count >= 10'd118) && (h_count < 10'd128) && (v_count >= 10'd92);
     wire pole_hi_c  = (h_count >= 10'd121) && (h_count <= 10'd123);
-    wire fold_lit_c = (!enable_3d) || (wind_mode == 2'b00) || (env_u < 6'd3) || ~(wave_angle[7] ^ wave_angle[6]);
+    wire hsync_c    = ~((h_count >= 10'd656) && (h_count < 10'd752));
+    wire vsync_c    = ~((v_count >= 10'd490) && (v_count < 10'd492));
+    wire visible_c  = (h_count < 10'd640) && (v_count < 10'd480);
 
-    // -------------------------------------------------------------------------
-    // Pipeline Register (Keeps hsync/vsync locked with pixel coordinates)
-    // -------------------------------------------------------------------------
-    reg       hsync_d, vsync_d, visible_d;
-    reg       hit_flag_d, hit_pole_d, pole_hi_d, v_bottom_d, fold_lit_d;
-    reg [8:0] u_d;
-    reg [7:0] v_d;
+    reg [5:0]  wave_u_s1, env_u_s1;
+    reg [11:0] zero_u_s1;
+    reg [9:0]  v_count_s1;
+    reg [8:0]  u_s1;
+    reg [1:0]  wind_mode_s1;
+    reg        enable_3d_s1, in_u_s1, hit_pole_s1, pole_hi_s1, v_bottom_s1, fold_lit_s1;
+    reg        hsync_s1, vsync_s1, visible_s1;
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            hsync_d    <= 1'b1;
-            vsync_d    <= 1'b1;
-            visible_d  <= 1'b0;
-            hit_flag_d <= 1'b0;
-            hit_pole_d <= 1'b0;
-            pole_hi_d  <= 1'b0;
-            v_bottom_d <= 1'b0;
-            fold_lit_d <= 1'b1;
-            u_d        <= 9'd0;
-            v_d        <= 8'd0;
+            wave_u_s1    <= 6'd0;
+            env_u_s1     <= 6'd0;
+            zero_u_s1    <= 12'd0;
+            v_count_s1   <= 10'd0;
+            u_s1         <= 9'd0;
+            wind_mode_s1 <= 2'd0;
+            enable_3d_s1 <= 1'b0;
+            in_u_s1      <= 1'b0;
+            hit_pole_s1  <= 1'b0;
+            pole_hi_s1   <= 1'b0;
+            v_bottom_s1  <= 1'b0;
+            fold_lit_s1  <= 1'b1;
+            hsync_s1     <= 1'b1;
+            vsync_s1     <= 1'b1;
+            visible_s1   <= 1'b0;
         end else begin
-            hsync_d    <= hsync_c;
-            vsync_d    <= vsync_c;
-            visible_d  <= visible_c;
-            hit_flag_d <= hit_flag_c;
-            hit_pole_d <= hit_pole_c;
-            pole_hi_d  <= pole_hi_c;
-            v_bottom_d <= (v_count >= 10'd240);
-            fold_lit_d <= fold_lit_c;
-            u_d        <= u;
-            v_d        <= v_raw[7:0];
+            wave_u_s1    <= wave_u_c;
+            env_u_s1     <= env_u_c;
+            zero_u_s1    <= zero_u_c;
+            v_count_s1   <= v_count;
+            u_s1         <= u_c;
+            wind_mode_s1 <= wind_mode;
+            enable_3d_s1 <= enable_3d;
+            in_u_s1      <= in_u_c;
+            hit_pole_s1  <= hit_pole_c;
+            pole_hi_s1   <= pole_hi_c;
+            v_bottom_s1  <= (v_count >= 10'd240);
+            fold_lit_s1  <= fold_lit_c;
+            hsync_s1     <= hsync_c;
+            vsync_s1     <= vsync_c;
+            visible_s1   <= visible_c;
         end
     end
 
     // -------------------------------------------------------------------------
-    // Stage 2: Crescent Moon, Stars & RGB Color Generation
+    // Stage 2: Isolated 6x6 Wave Multiplier
     // -------------------------------------------------------------------------
-    wire is_top_half = (v_d < 8'd128);
+    wire [11:0] prod_u_c = {6'd0, wave_u_s1} * {6'd0, env_u_s1};
 
-    wire [7:0] ady          = (v_d >= 8'd64) ? (v_d - 8'd64) : (8'd64 - v_d);
-    wire       ady_in_range = (ady < 8'd46);
+    reg [11:0] prod_u_s2, zero_u_s2;
+    reg [9:0]  v_count_s2;
+    reg [8:0]  u_s2;
+    reg [1:0]  wind_mode_s2;
+    reg        enable_3d_s2, in_u_s2, hit_pole_s2, pole_hi_s2, v_bottom_s2, fold_lit_s2;
+    reg        hsync_s2, vsync_s2, visible_s2;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            prod_u_s2    <= 12'd0;
+            zero_u_s2    <= 12'd0;
+            v_count_s2   <= 10'd0;
+            u_s2         <= 9'd0;
+            wind_mode_s2 <= 2'd0;
+            enable_3d_s2 <= 1'b0;
+            in_u_s2      <= 1'b0;
+            hit_pole_s2  <= 1'b0;
+            pole_hi_s2   <= 1'b0;
+            v_bottom_s2  <= 1'b0;
+            fold_lit_s2  <= 1'b1;
+            hsync_s2     <= 1'b1;
+            vsync_s2     <= 1'b1;
+            visible_s2   <= 1'b0;
+        end else begin
+            prod_u_s2    <= prod_u_c;
+            zero_u_s2    <= zero_u_s1;
+            v_count_s2   <= v_count_s1;
+            u_s2         <= u_s1;
+            wind_mode_s2 <= wind_mode_s1;
+            enable_3d_s2 <= enable_3d_s1;
+            in_u_s2      <= in_u_s1;
+            hit_pole_s2  <= hit_pole_s1;
+            pole_hi_s2   <= pole_hi_s1;
+            v_bottom_s2  <= v_bottom_s1;
+            fold_lit_s2  <= fold_lit_s1;
+            hsync_s2     <= hsync_s1;
+            vsync_s2     <= vsync_s1;
+            visible_s2   <= visible_s1;
+        end
+    end
+
+    // -------------------------------------------------------------------------
+    // Stage 3: Vertical Wave Displacement & Flag Bounds
+    // -------------------------------------------------------------------------
+    wire [6:0] wave_mag_s = (!enable_3d_s2 || wind_mode_s2 == 2'b00) ? 7'd0 :
+                            (wind_mode_s2 == 2'b01) ? {2'd0, prod_u_s2[11:7]} :
+                            (wind_mode_s2 == 2'b10) ? {1'd0, prod_u_s2[11:6]} :
+                                                      prod_u_s2[11:5];
+
+    wire [6:0] zero_mag_s = (!enable_3d_s2 || wind_mode_s2 == 2'b00) ? 7'd0 :
+                            (wind_mode_s2 == 2'b01) ? {2'd0, zero_u_s2[11:7]} :
+                            (wind_mode_s2 == 2'b10) ? {1'd0, zero_u_s2[11:6]} :
+                                                      zero_u_s2[11:5];
+
+    wire [10:0] v_lhs      = {1'b0, v_count_s2} + {4'd0, wave_mag_s};
+    wire [10:0] v_rhs      = 11'd112            + {4'd0, zero_mag_s};
+    wire [10:0] v_raw      = v_lhs - v_rhs;
+    wire        in_v       = (v_lhs >= v_rhs) && (v_raw < 11'd256);
+    wire        hit_flag_c = in_u_s2 && in_v;
+
+    reg [8:0] u_s3;
+    reg [7:0] v_s3;
+    reg       hit_flag_s3, hit_pole_s3, pole_hi_s3, v_bottom_s3, fold_lit_s3;
+    reg       hsync_s3, vsync_s3, visible_s3;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            u_s3        <= 9'd0;
+            v_s3        <= 8'd0;
+            hit_flag_s3 <= 1'b0;
+            hit_pole_s3 <= 1'b0;
+            pole_hi_s3  <= 1'b0;
+            v_bottom_s3 <= 1'b0;
+            fold_lit_s3 <= 1'b1;
+            hsync_s3    <= 1'b1;
+            vsync_s3    <= 1'b1;
+            visible_s3  <= 1'b0;
+        end else begin
+            u_s3        <= u_s2;
+            v_s3        <= v_raw[7:0];
+            hit_flag_s3 <= hit_flag_c;
+            hit_pole_s3 <= hit_pole_s2;
+            pole_hi_s3  <= pole_hi_s2;
+            v_bottom_s3 <= v_bottom_s2;
+            fold_lit_s3 <= fold_lit_s2;
+            hsync_s3    <= hsync_s2;
+            vsync_s3    <= vsync_s2;
+            visible_s3  <= visible_s2;
+        end
+    end
+
+    // -------------------------------------------------------------------------
+    // Stage 4: Crescent Moon & 5-Star Emblem Evaluation
+    // -------------------------------------------------------------------------
+    wire       is_top_half_c = (v_s3 < 8'd128);
+    wire [7:0] ady           = (v_s3 >= 8'd64) ? (v_s3 - 8'd64) : (8'd64 - v_s3);
+    wire       ady_in_range  = (ady < 8'd46);
 
     reg [6:0] cres_min;
     reg [6:0] cres_max;
@@ -198,22 +284,22 @@ module tt_um_jack065_sg_flag (
         endcase
     end
 
-    wire in_crescent = is_top_half && ady_in_range && (u_d[8:7] == 2'b00) &&
-                       (u_d[6:0] >= cres_min) && (u_d[6:0] <= cres_max);
+    wire in_crescent_c = is_top_half_c && ady_in_range && (u_s3[8:7] == 2'b00) &&
+                         (u_s3[6:0] >= cres_min) && (u_s3[6:0] <= cres_max);
 
     reg [8:0] star_cx;
     reg [7:0] star_cy;
     always @(*) begin
-        if (v_d < 8'd48) begin
+        if (v_s3 < 8'd48) begin
             star_cx = 9'd116; star_cy = 8'd38; // S0 (Top)
-        end else if (v_d < 8'd72) begin
-            if (u_d < 9'd116) begin
+        end else if (v_s3 < 8'd72) begin
+            if (u_s3 < 9'd116) begin
                 star_cx = 9'd91;  star_cy = 8'd56; // S4 (Upper Left)
             end else begin
                 star_cx = 9'd141; star_cy = 8'd56; // S1 (Upper Right)
             end
         end else begin
-            if (u_d < 9'd116) begin
+            if (u_s3 < 9'd116) begin
                 star_cx = 9'd101; star_cy = 8'd85; // S3 (Lower Left)
             end else begin
                 star_cx = 9'd131; star_cy = 8'd85; // S2 (Lower Right)
@@ -221,60 +307,90 @@ module tt_um_jack065_sg_flag (
         end
     end
 
-    wire in_any_star;
+    wire in_any_star_c;
     sg_star_eval star_shared (
-        .u   (u_d),
-        .v   (v_d),
+        .u   (u_s3),
+        .v   (v_s3),
         .cx  (star_cx),
         .cy  (star_cy),
-        .hit (in_any_star)
+        .hit (in_any_star_c)
     );
 
-    wire is_white_emblem = in_crescent || (is_top_half && in_any_star);
+    wire is_white_emblem_c = in_crescent_c || (is_top_half_c && in_any_star_c);
 
+    reg is_top_half_s4, is_white_emblem_s4;
+    reg hit_flag_s4, hit_pole_s4, pole_hi_s4, v_bottom_s4, fold_lit_s4;
+    reg hsync_s4, vsync_s4, visible_s4;
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            is_top_half_s4     <= 1'b0;
+            is_white_emblem_s4 <= 1'b0;
+            hit_flag_s4        <= 1'b0;
+            hit_pole_s4        <= 1'b0;
+            pole_hi_s4         <= 1'b0;
+            v_bottom_s4        <= 1'b0;
+            fold_lit_s4        <= 1'b1;
+            hsync_s4           <= 1'b1;
+            vsync_s4           <= 1'b1;
+            visible_s4         <= 1'b0;
+        end else begin
+            is_top_half_s4     <= is_top_half_c;
+            is_white_emblem_s4 <= is_white_emblem_c;
+            hit_flag_s4        <= hit_flag_s3;
+            hit_pole_s4        <= hit_pole_s3;
+            pole_hi_s4         <= pole_hi_s3;
+            v_bottom_s4        <= v_bottom_s3;
+            fold_lit_s4        <= fold_lit_s3;
+            hsync_s4           <= hsync_s3;
+            vsync_s4           <= vsync_s3;
+            visible_s4         <= visible_s3;
+        end
+    end
+
+    // -------------------------------------------------------------------------
+    // Stage 5: Final RGB Color Mux & Registered TinyVGA Output
+    // -------------------------------------------------------------------------
     reg [1:0] r, g, b;
     always @(*) begin
-        if (!visible_d) begin
+        if (!visible_s4) begin
             r = 2'b00; g = 2'b00; b = 2'b00;
-        end else if (hit_flag_d) begin
-            if (!is_top_half || is_white_emblem) begin
-                r = fold_lit_d ? 2'b11 : 2'b10;
-                g = fold_lit_d ? 2'b11 : 2'b10;
-                b = fold_lit_d ? 2'b11 : 2'b10;
+        end else if (hit_flag_s4) begin
+            if (!is_top_half_s4 || is_white_emblem_s4) begin
+                r = fold_lit_s4 ? 2'b11 : 2'b10;
+                g = fold_lit_s4 ? 2'b11 : 2'b10;
+                b = fold_lit_s4 ? 2'b11 : 2'b10;
             end else begin
-                r = fold_lit_d ? 2'b11 : 2'b10;
+                r = fold_lit_s4 ? 2'b11 : 2'b10;
                 g = 2'b00;
                 b = 2'b00;
             end
-        end else if (hit_pole_d) begin
-            if (pole_hi_d) begin
+        end else if (hit_pole_s4) begin
+            if (pole_hi_s4) begin
                 r = 2'b11; g = 2'b11; b = 2'b11;
             end else begin
                 r = 2'b01; g = 2'b01; b = 2'b01;
             end
         end else begin
             r = 2'b01;
-            g = v_bottom_d ? 2'b11 : 2'b10;
+            g = v_bottom_s4 ? 2'b11 : 2'b10;
             b = 2'b11;
         end
     end
 
-    // -------------------------------------------------------------------------
-    // Registered TinyVGA Pmod Output (Eliminates Output Delay & DAC Skew)
-    // -------------------------------------------------------------------------
     reg [7:0] uo_out_reg;
     always @(posedge clk) begin
         if (!rst_n) begin
-            uo_out_reg <= 8'b1000_1000; // hsync=1, vsync=1 (inactive), RGB=0
+            uo_out_reg <= 8'b1000_1000;
         end else begin
-            uo_out_reg <= {hsync_d, b[0], g[0], r[0], vsync_d, b[1], g[1], r[1]};
+            uo_out_reg <= {hsync_s4, b[0], g[0], r[0], vsync_s4, b[1], g[1], r[1]};
         end
     end
 
     assign uo_out = uo_out_reg;
 
     // Sink unused bits to satisfy Verilator UNUSEDSIGNAL
-    wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle[0], prod_u[4:0], zero_u[4:0], 1'b0};
+    wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle_c[0], prod_u_s2[4:0], zero_u_s2[4:0], 1'b0};
 
 endmodule
 
