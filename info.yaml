@@ -4,7 +4,7 @@ project:
   title:        "Waving Singapore Flag"      # Project title
   author:       "jack065"      # Your name
   discord:      "y0dar"      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Waving Singapore flag in 640x480 VGA with 3D cloth shading, LFSR wind gusts, and ground shadow"
+  description:  "Waving Singapore flag in 640x480 VGA with 3D cloth shading and LFSR wind gusts"
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     25175000       # Clock frequency in Hz (or 0 if not applicable)
 

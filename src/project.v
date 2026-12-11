@@ -41,22 +41,22 @@ module tt_um_jack065_sg_flag (
     wire       enable_3d = ui_in[2];
     wire       show_pole = ui_in[3];
 
-    reg [7:0]  phase1;
-    reg [7:0]  phase2;
-    reg [15:0] lfsr;
-    reg [4:0]  gust_amp;
-    reg [1:0]  gust_timer;
+    reg [7:0] phase1;
+    reg [7:0] phase2;
+    reg [7:0] lfsr;
+    reg [4:0] gust_amp;
+    reg [1:0] gust_timer;
     wire frame_tick = (h_count == 10'd0) && (v_count == 10'd480);
 
     always @(posedge clk) begin
         if (!rst_n) begin
             phase1     <= 8'd0;
             phase2     <= 8'd0;
-            lfsr       <= 16'hACE1;
+            lfsr       <= 8'hA5;
             gust_amp   <= 5'd16;
             gust_timer <= 2'd0;
         end else if (frame_tick && (wind_mode != 2'b00)) begin
-            lfsr       <= {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
+            lfsr       <= {lfsr[6:0], lfsr[7] ^ lfsr[5] ^ lfsr[4] ^ lfsr[3]};
             gust_timer <= gust_timer + 2'd1;
             if (gust_timer == 2'd3) begin
                 if (lfsr[0] && (gust_amp != 5'd31))
@@ -107,22 +107,21 @@ module tt_um_jack065_sg_flag (
     wire signed [5:0] sin1_s = wave_angle1_c[7] ? -$signed({1'b0, sin_mag1_c}) : $signed({1'b0, sin_mag1_c});
 
     wire [7:0] wave_angle2_c = {u_c[6:0], 1'b0} + {2'b00, v_count[8:3]} - phase2;
-    wire [4:0] sin_idx2_c    = wave_angle2_c[6] ? ~wave_angle2_c[5:1] : wave_angle2_c[5:1];
-    wire [4:0] sin_mag2_c    = sin5(sin_idx2_c);
+    wire [4:0] sin_mag2_c    = wave_angle2_c[6] ? ~wave_angle2_c[5:1] : wave_angle2_c[5:1];
     wire signed [5:0] sin2_s = wave_angle2_c[7] ? -$signed({1'b0, sin_mag2_c}) : $signed({1'b0, sin_mag2_c});
 
-    wire signed [6:0] wave_sum_s = {sin1_s[5], sin1_s} + {{2{sin2_s[5]}}, sin2_s[5:1]};
-    wire signed [6:0] wave_s_c   = (gust_amp[4:3] == 2'b00) ? {{1{wave_sum_s[6]}}, wave_sum_s[6:1]} :
-                                   (gust_amp[4:3] == 2'b01) ? ({{1{wave_sum_s[6]}}, wave_sum_s[6:1]} + {{2{wave_sum_s[6]}}, wave_sum_s[6:2]}) :
-                                   (gust_amp[4:3] == 2'b10) ? wave_sum_s :
-                                                              (wave_sum_s + {{2{wave_sum_s[6]}}, wave_sum_s[6:2]});
+    wire signed [6:0] wave_sum_s = {sin1_s[5], sin1_s} + {{3{sin2_s[5]}}, sin2_s[5:2]};
+    wire signed [6:0] wave_h1    = {{1{wave_sum_s[6]}}, wave_sum_s[6:1]};
+    wire signed [6:0] wave_h2    = gust_amp[4] ? {{2{wave_sum_s[6]}}, wave_sum_s[6:2]} : 7'sd0;
+    wire signed [6:0] wave_h3    = gust_amp[3] ? {{3{wave_sum_s[6]}}, wave_sum_s[6:3]} : 7'sd0;
+    wire signed [6:0] wave_h4    = gust_amp[2] ? {{4{wave_sum_s[6]}}, wave_sum_s[6:4]} : 7'sd0;
+    wire signed [6:0] wave_s_c   = wave_h1 + wave_h2 + wave_h3 + wave_h4;
 
     wire [8:0]  u_minus_48 = u_c - 9'd48;
     wire [6:0]  env_u_c    = (u_c < 9'd48) ? {1'b0, u_c[5:0]} : (7'd48 + {1'b0, u_minus_48[8:3]});
 
     wire [7:0] cos_angle1_c = wave_angle1_c + 8'd64;
-    wire [4:0] cos_idx1_c   = cos_angle1_c[6] ? ~cos_angle1_c[5:1] : cos_angle1_c[5:1];
-    wire [4:0] cos_mag1_c   = sin5(cos_idx1_c);
+    wire [4:0] cos_mag1_c   = cos_angle1_c[6] ? ~cos_angle1_c[5:1] : cos_angle1_c[5:1];
     wire signed [5:0] cos1_s = cos_angle1_c[7] ? -$signed({1'b0, cos_mag1_c}) : $signed({1'b0, cos_mag1_c});
 
     wire [7:0] cos_angle2_c = wave_angle2_c + 8'd64;
@@ -148,52 +147,7 @@ module tt_um_jack065_sg_flag (
     wire vsync_c     = ~((v_count >= 10'd490) && (v_count < 10'd492));
     wire visible_c   = (h_count < 10'd640) && (v_count < 10'd480);
 
-    reg signed [5:0] wave_s1;
-    reg [5:0]  env_u_s1;
-    reg [9:0]  v_count_s1;
-    reg [8:0]  u_s1;
-    reg [1:0]  wind_mode_s1, pole_shade_s1;
-    reg [4:0]  shade_s1;
-    reg        enable_3d_s1, in_u_s1, hit_pole_s1, pole_finial_s1, v_bottom_s1;
-    reg        hsync_s1, vsync_s1, visible_s1;
-
-    always @(posedge clk) begin
-        if (!rst_n) begin
-            wave_s1        <= 6'sd0;
-            env_u_s1       <= 6'd0;
-            v_count_s1     <= 10'd0;
-            u_s1           <= 9'd0;
-            wind_mode_s1   <= 2'd0;
-            enable_3d_s1   <= 1'b0;
-            in_u_s1        <= 1'b0;
-            hit_pole_s1    <= 1'b0;
-            pole_finial_s1 <= 1'b0;
-            pole_shade_s1  <= 2'd0;
-            v_bottom_s1    <= 1'b0;
-            shade_s1       <= 5'd31;
-            hsync_s1       <= 1'b1;
-            vsync_s1       <= 1'b1;
-            visible_s1     <= 1'b0;
-        end else begin
-            wave_s1        <= wave_s_c[6:1];
-            env_u_s1       <= env_u_c[6:1];
-            v_count_s1     <= v_count;
-            u_s1           <= u_c;
-            wind_mode_s1   <= wind_mode;
-            enable_3d_s1   <= enable_3d;
-            in_u_s1        <= in_u_c;
-            hit_pole_s1    <= hit_pole_c;
-            pole_finial_s1 <= pole_finial_c;
-            pole_shade_s1  <= pole_shade_c;
-            v_bottom_s1    <= (v_count >= 10'd240);
-            shade_s1       <= shade_c;
-            hsync_s1       <= hsync_c;
-            vsync_s1       <= vsync_c;
-            visible_s1     <= visible_c;
-        end
-    end
-
-    wire signed [11:0] prod_s_c = wave_s1 * $signed({1'b0, env_u_s1});
+    wire signed [11:0] prod_s_c = $signed(wave_s_c[6:1]) * $signed({1'b0, env_u_c[6:1]});
 
     reg signed [11:0] prod_s2;
     reg [9:0]  v_count_s2;
@@ -221,19 +175,19 @@ module tt_um_jack065_sg_flag (
             visible_s2     <= 1'b0;
         end else begin
             prod_s2        <= prod_s_c;
-            v_count_s2     <= v_count_s1;
-            u_s2           <= u_s1;
-            wind_mode_s2   <= wind_mode_s1;
-            enable_3d_s2   <= enable_3d_s1;
-            in_u_s2        <= in_u_s1;
-            hit_pole_s2    <= hit_pole_s1;
-            pole_finial_s2 <= pole_finial_s1;
-            pole_shade_s2  <= pole_shade_s1;
-            v_bottom_s2    <= v_bottom_s1;
-            shade_s2       <= shade_s1;
-            hsync_s2       <= hsync_s1;
-            vsync_s2       <= vsync_s1;
-            visible_s2     <= visible_s1;
+            v_count_s2     <= v_count;
+            u_s2           <= u_c;
+            wind_mode_s2   <= wind_mode;
+            enable_3d_s2   <= enable_3d;
+            in_u_s2        <= in_u_c;
+            hit_pole_s2    <= hit_pole_c;
+            pole_finial_s2 <= pole_finial_c;
+            pole_shade_s2  <= pole_shade_c;
+            v_bottom_s2    <= (v_count >= 10'd240);
+            shade_s2       <= shade_c;
+            hsync_s2       <= hsync_c;
+            vsync_s2       <= vsync_c;
+            visible_s2     <= visible_c;
         end
     end
 
@@ -412,7 +366,7 @@ module tt_um_jack065_sg_flag (
 
     assign uo_out = uo_out_reg;
 
-    wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle1_c[0], wave_angle2_c[0], wave_s_c[0], env_u_c[0], cos_angle1_c[0], cos_angle2_c[6:0], slope_att_s[0], prod_s2[4:0], v_raw_s[10:8], v_count[9], v_count[2], gust_amp[2:0], lfsr[15:4], u_minus_48[2:0], 1'b0};
+    wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle1_c[0], wave_angle2_c[0], sin2_s[1:0], wave_s_c[0], env_u_c[0], cos_angle1_c[0], cos_angle2_c[6:0], slope_att_s[0], prod_s2[4:0], v_raw_s[10:8], v_count[9], v_count[2], gust_amp[1:0], lfsr[7:4], u_minus_48[2:0], 1'b0};
 
 endmodule
 
