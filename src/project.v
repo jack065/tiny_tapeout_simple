@@ -3,12 +3,12 @@
 module tt_um_jack065_sg_flag (
     input  wire [7:0] ui_in,    // (DIP switches)
     output wire [7:0] uo_out,
-    input  wire [7:0] uio_in,   
-    output wire [7:0] uio_out,  
-    output wire [7:0] uio_oe, 
-    input  wire       ena,  
-    input  wire       clk,      
-    input  wire       rst_n    
+    input  wire [7:0] uio_in,
+    output wire [7:0] uio_out,
+    output wire [7:0] uio_oe,
+    input  wire       ena,
+    input  wire       clk,
+    input  wire       rst_n
 );
 
     assign uio_out = 8'b0;
@@ -37,12 +37,9 @@ module tt_um_jack065_sg_flag (
         end
     end
 
-    // -------------------------------------------------------------------------
-    // DIP Switch Controls & Animation Phase Counter
-    // -------------------------------------------------------------------------
-    wire [1:0] wind_mode = ui_in[1:0]; // 00=Off, 01=Light, 10=Med, 11=Strong
-    wire       enable_3d = ui_in[2];   // 1=3D wave & fold lighting
-    wire       show_pole = ui_in[3];   // 1=Show flagpole
+    wire [1:0] wind_mode = ui_in[1:0];
+    wire       enable_3d = ui_in[2];
+    wire       show_pole = ui_in[3];
 
     reg [7:0]  phase1;
     reg [7:0]  phase2;
@@ -84,9 +81,6 @@ module tt_um_jack065_sg_flag (
         end
     end
 
-    // -------------------------------------------------------------------------
-    // Dual-Wave Sine LUT, Gust Envelope & Sync Generation
-    // -------------------------------------------------------------------------
     function [4:0] sin5;
         input [4:0] idx;
         begin
@@ -125,17 +119,14 @@ module tt_um_jack065_sg_flag (
 
     wire [8:0]  u_minus_48 = u_c - 9'd48;
     wire [6:0]  env_u_c    = (u_c < 9'd48) ? {1'b0, u_c[5:0]} : (7'd48 + {1'b0, u_minus_48[8:3]});
+
     wire [7:0] cos_angle1_c = wave_angle1_c + 8'd64;
     wire [4:0] cos_idx1_c   = cos_angle1_c[6] ? ~cos_angle1_c[5:1] : cos_angle1_c[5:1];
     wire [4:0] cos_mag1_c   = sin5(cos_idx1_c);
     wire signed [5:0] cos1_s = cos_angle1_c[7] ? -$signed({1'b0, cos_mag1_c}) : $signed({1'b0, cos_mag1_c});
 
     wire [7:0] cos_angle2_c = wave_angle2_c + 8'd64;
-    wire [4:0] cos_idx2_c   = cos_angle2_c[6] ? ~cos_angle2_c[5:1] : cos_angle2_c[5:1];
-    wire [4:0] cos_mag2_c   = sin5(cos_idx2_c);
-    wire signed [5:0] cos2_s = cos_angle2_c[7] ? -$signed({1'b0, cos_mag2_c}) : $signed({1'b0, cos_mag2_c});
-
-    wire signed [6:0] slope_raw_s = {cos1_s[5], cos1_s} + {{2{cos2_s[5]}}, cos2_s[5:1]};
+    wire signed [6:0] slope_raw_s = {cos1_s[5], cos1_s} + (cos_angle2_c[7] ? -7'sd8 : 7'sd8);
     wire signed [6:0] slope_att_s = (env_u_c < 7'd4)  ? {{2{slope_raw_s[6]}}, slope_raw_s[6:2]} :
                                     (env_u_c < 7'd12) ? {{1{slope_raw_s[6]}}, slope_raw_s[6:1]} :
                                                         slope_raw_s;
@@ -147,9 +138,7 @@ module tt_um_jack065_sg_flag (
 
     wire [4:0] pole_shadow_sub = (show_pole && enable_3d) ?
                                  ((u_c < 9'd4) ? 5'd6 : ((u_c < 9'd10) ? 5'd3 : 5'd0)) : 5'd0;
-    wire [4:0] shade_c  = (shade_base_c > (5'd12 + pole_shadow_sub)) ? (shade_base_c - pole_shadow_sub) : 5'd12;
-    wire [1:0] bxy      = h_count[1:0] ^ v_count[1:0];
-    wire [3:0] bayer4_c = {bxy[0], v_count[0], bxy[1], v_count[1]};
+    wire [4:0] shade_c = (shade_base_c > (5'd12 + pole_shadow_sub)) ? (shade_base_c - pole_shadow_sub) : 5'd12;
 
     wire       pole_finial_c = show_pole && (h_count >= 10'd117) && (h_count <= 10'd128) && (v_count >= 10'd32) && (v_count < 10'd42);
     wire       hit_pole_c    = (show_pole && (h_count >= 10'd118) && (h_count < 10'd128) && (v_count >= 10'd40) && (v_count <= 10'd436)) || pole_finial_c;
@@ -160,20 +149,19 @@ module tt_um_jack065_sg_flag (
     wire vsync_c     = ~((v_count >= 10'd490) && (v_count < 10'd492));
     wire visible_c   = (h_count < 10'd640) && (v_count < 10'd480);
 
-    reg signed [6:0] wave_s1;
-    reg [6:0]  env_u_s1;
+    reg signed [5:0] wave_s1;
+    reg [5:0]  env_u_s1;
     reg [9:0]  v_count_s1;
     reg [8:0]  u_s1;
     reg [1:0]  wind_mode_s1, pole_shade_s1;
-    reg [3:0]  bayer4_s1;
     reg [4:0]  shade_s1;
     reg        enable_3d_s1, in_u_s1, hit_pole_s1, pole_finial_s1, v_bottom_s1, is_ground_s1;
     reg        hsync_s1, vsync_s1, visible_s1;
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            wave_s1        <= 7'sd0;
-            env_u_s1       <= 7'd0;
+            wave_s1        <= 6'sd0;
+            env_u_s1       <= 6'd0;
             v_count_s1     <= 10'd0;
             u_s1           <= 9'd0;
             wind_mode_s1   <= 2'd0;
@@ -185,13 +173,12 @@ module tt_um_jack065_sg_flag (
             v_bottom_s1    <= 1'b0;
             is_ground_s1   <= 1'b0;
             shade_s1       <= 5'd31;
-            bayer4_s1      <= 4'd0;
             hsync_s1       <= 1'b1;
             vsync_s1       <= 1'b1;
             visible_s1     <= 1'b0;
         end else begin
-            wave_s1        <= wave_s_c;
-            env_u_s1       <= env_u_c;
+            wave_s1        <= wave_s_c[6:1];
+            env_u_s1       <= env_u_c[6:1];
             v_count_s1     <= v_count;
             u_s1           <= u_c;
             wind_mode_s1   <= wind_mode;
@@ -203,30 +190,25 @@ module tt_um_jack065_sg_flag (
             v_bottom_s1    <= (v_count >= 10'd240);
             is_ground_s1   <= is_ground_c;
             shade_s1       <= shade_c;
-            bayer4_s1      <= bayer4_c;
             hsync_s1       <= hsync_c;
             vsync_s1       <= vsync_c;
             visible_s1     <= visible_c;
         end
     end
 
-    // -------------------------------------------------------------------------
-    // Signed Wave x Pivot-Distance Multiplier
-    // -------------------------------------------------------------------------
-    wire signed [13:0] prod_s_c = wave_s1 * $signed({1'b0, env_u_s1});
+    wire signed [11:0] prod_s_c = wave_s1 * $signed({1'b0, env_u_s1});
 
-    reg signed [13:0] prod_s2;
+    reg signed [11:0] prod_s2;
     reg [9:0]  v_count_s2;
     reg [8:0]  u_s2;
     reg [1:0]  wind_mode_s2, pole_shade_s2;
-    reg [3:0]  bayer4_s2;
     reg [4:0]  shade_s2;
     reg        enable_3d_s2, in_u_s2, hit_pole_s2, pole_finial_s2, v_bottom_s2, is_ground_s2;
     reg        hsync_s2, vsync_s2, visible_s2;
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            prod_s2        <= 14'sd0;
+            prod_s2        <= 12'sd0;
             v_count_s2     <= 10'd0;
             u_s2           <= 9'd0;
             wind_mode_s2   <= 2'd0;
@@ -238,7 +220,6 @@ module tt_um_jack065_sg_flag (
             v_bottom_s2    <= 1'b0;
             is_ground_s2   <= 1'b0;
             shade_s2       <= 5'd31;
-            bayer4_s2      <= 4'd0;
             hsync_s2       <= 1'b1;
             vsync_s2       <= 1'b1;
             visible_s2     <= 1'b0;
@@ -255,80 +236,32 @@ module tt_um_jack065_sg_flag (
             v_bottom_s2    <= v_bottom_s1;
             is_ground_s2   <= is_ground_s1;
             shade_s2       <= shade_s1;
-            bayer4_s2      <= bayer4_s1;
             hsync_s2       <= hsync_s1;
             vsync_s2       <= vsync_s1;
             visible_s2     <= visible_s1;
         end
     end
 
-    // -------------------------------------------------------------------------
-    // Vertical Wave Displacement & Flag Bounds (Anchored at u=0)
-    // -------------------------------------------------------------------------
     wire signed [7:0] disp_s = (!enable_3d_s2 || wind_mode_s2 == 2'b00) ? 8'sd0 :
-                               (wind_mode_s2 == 2'b01) ? {{3{prod_s2[13]}}, prod_s2[13:9]} :
-                               (wind_mode_s2 == 2'b10) ? {{2{prod_s2[13]}}, prod_s2[13:8]} :
-                                                         {{1{prod_s2[13]}}, prod_s2[13:7]};
+                               (wind_mode_s2 == 2'b01) ? {{3{prod_s2[11]}}, prod_s2[11:7]} :
+                               (wind_mode_s2 == 2'b10) ? {{2{prod_s2[11]}}, prod_s2[11:6]} :
+                                                         {{1{prod_s2[11]}}, prod_s2[11:5]};
 
     wire signed [10:0] v_raw_s    = $signed({1'b0, v_count_s2}) - 11'sd48 + {{3{disp_s[7]}}, disp_s};
     wire               in_v       = (v_raw_s >= 11'sd0) && (v_raw_s < 11'sd256);
     wire               hit_flag_c = in_u_s2 && in_v;
 
-    wire signed [10:0] sh_v_s          = $signed({1'b0, v_count_s2}) - 11'sd406 + {{5{disp_s[7]}}, disp_s[7:2]};
-    wire               in_flag_shad    = enable_3d_s2 && in_u_s2 && (sh_v_s >= 11'sd0) && (sh_v_s < 11'sd34);
-    wire               in_pole_shad    = hit_pole_s2 ? 1'b0 : (enable_3d_s2 && in_u_s2 && (u_s2 < 9'd36) && (v_count_s2 >= 10'd431) && (v_count_s2 <= 10'd437));
+    wire signed [10:0] sh_v_s           = $signed({1'b0, v_count_s2}) - 11'sd406 + {{5{disp_s[7]}}, disp_s[7:2]};
+    wire               in_flag_shad     = enable_3d_s2 && in_u_s2 && (sh_v_s >= 11'sd0) && (sh_v_s < 11'sd34);
+    wire               in_pole_shad     = hit_pole_s2 ? 1'b0 : (enable_3d_s2 && in_u_s2 && (u_s2 < 9'd36) && (v_count_s2 >= 10'd431) && (v_count_s2 <= 10'd437));
     wire               in_ground_shad_c = in_flag_shad || in_pole_shad;
 
     wire signed [9:0]  u_warp_s   = $signed({1'b0, u_s2}) + {{5{disp_s[7]}}, disp_s[7:3]};
     wire        [8:0]  u_warp_c   = u_warp_s[9] ? 9'd0 : u_warp_s[8:0];
+    wire        [7:0]  v_flag_c   = v_raw_s[7:0];
 
-    reg [8:0] u_s3;
-    reg [7:0] v_s3;
-    reg [4:0] shade_s3;
-    reg [3:0] bayer4_s3;
-    reg [1:0] pole_shade_s3;
-    reg       hit_flag_s3, hit_pole_s3, pole_finial_s3, v_bottom_s3, is_ground_s3, in_ground_shad_s3;
-    reg       hsync_s3, vsync_s3, visible_s3;
-
-    always @(posedge clk) begin
-        if (!rst_n) begin
-            u_s3              <= 9'd0;
-            v_s3              <= 8'd0;
-            hit_flag_s3       <= 1'b0;
-            hit_pole_s3       <= 1'b0;
-            pole_finial_s3    <= 1'b0;
-            pole_shade_s3     <= 2'd0;
-            v_bottom_s3       <= 1'b0;
-            is_ground_s3      <= 1'b0;
-            in_ground_shad_s3 <= 1'b0;
-            shade_s3          <= 5'd31;
-            bayer4_s3         <= 4'd0;
-            hsync_s3          <= 1'b1;
-            vsync_s3          <= 1'b1;
-            visible_s3        <= 1'b0;
-        end else begin
-            u_s3              <= u_warp_c;
-            v_s3              <= v_raw_s[7:0];
-            hit_flag_s3       <= hit_flag_c;
-            hit_pole_s3       <= hit_pole_s2;
-            pole_finial_s3    <= pole_finial_s2;
-            pole_shade_s3     <= pole_shade_s2;
-            v_bottom_s3       <= v_bottom_s2;
-            is_ground_s3      <= is_ground_s2;
-            in_ground_shad_s3 <= in_ground_shad_c;
-            shade_s3          <= shade_s2;
-            bayer4_s3         <= bayer4_s2;
-            hsync_s3          <= hsync_s2;
-            vsync_s3          <= vsync_s2;
-            visible_s3        <= visible_s2;
-        end
-    end
-
-    // -------------------------------------------------------------------------
-    // Crescent Moon & 5-Star Emblem Evaluation
-    // -------------------------------------------------------------------------
-    wire       is_top_half_c = (v_s3 < 8'd128);
-    wire [7:0] ady           = (v_s3 >= 8'd64) ? (v_s3 - 8'd64) : (8'd64 - v_s3);
+    wire       is_top_half_c = (v_flag_c < 8'd128);
+    wire [7:0] ady           = (v_flag_c >= 8'd64) ? (v_flag_c - 8'd64) : (8'd64 - v_flag_c);
     wire       ady_in_range  = (ady < 8'd46);
 
     reg [6:0] cres_min;
@@ -373,33 +306,33 @@ module tt_um_jack065_sg_flag (
         endcase
     end
 
-    wire in_crescent_c = is_top_half_c && ady_in_range && (u_s3[8:7] == 2'b00) &&
-                         (u_s3[6:0] >= cres_min) && (u_s3[6:0] <= cres_max);
+    wire in_crescent_c = is_top_half_c && ady_in_range && (u_warp_c[8:7] == 2'b00) &&
+                         (u_warp_c[6:0] >= cres_min) && (u_warp_c[6:0] <= cres_max);
 
     reg [8:0] star_cx;
     reg [7:0] star_cy;
     always @(*) begin
-        if (v_s3 < 8'd48) begin
-            star_cx = 9'd116; star_cy = 8'd38; // S0 (Top)
-        end else if (v_s3 < 8'd72) begin
-            if (u_s3 < 9'd116) begin
-                star_cx = 9'd91;  star_cy = 8'd56; // S4 (Upper Left)
+        if (v_flag_c < 8'd48) begin
+            star_cx = 9'd116; star_cy = 8'd38;
+        end else if (v_flag_c < 8'd72) begin
+            if (u_warp_c < 9'd116) begin
+                star_cx = 9'd91;  star_cy = 8'd56;
             end else begin
-                star_cx = 9'd141; star_cy = 8'd56; // S1 (Upper Right)
+                star_cx = 9'd141; star_cy = 8'd56;
             end
         end else begin
-            if (u_s3 < 9'd116) begin
-                star_cx = 9'd101; star_cy = 8'd85; // S3 (Lower Left)
+            if (u_warp_c < 9'd116) begin
+                star_cx = 9'd101; star_cy = 8'd85;
             end else begin
-                star_cx = 9'd131; star_cy = 8'd85; // S2 (Lower Right)
+                star_cx = 9'd131; star_cy = 8'd85;
             end
         end
     end
 
     wire in_any_star_c;
     sg_star_eval star_shared (
-        .u   (u_s3),
-        .v   (v_s3),
+        .u   (u_warp_c),
+        .v   (v_flag_c),
         .cx  (star_cx),
         .cy  (star_cy),
         .hit (in_any_star_c)
@@ -407,60 +340,56 @@ module tt_um_jack065_sg_flag (
 
     wire is_white_emblem_c = in_crescent_c || (is_top_half_c && in_any_star_c);
 
-    reg       is_top_half_s4, is_white_emblem_s4;
-    reg [4:0] shade_s4;
-    reg [3:0] bayer4_s4;
-    reg [1:0] pole_shade_s4;
-    reg       hit_flag_s4, hit_pole_s4, pole_finial_s4, v_bottom_s4, is_ground_s4, in_ground_shad_s4;
-    reg       hsync_s4, vsync_s4, visible_s4;
+    reg       is_top_half_s3, is_white_emblem_s3;
+    reg [4:0] shade_s3;
+    reg [1:0] pole_shade_s3;
+    reg       hit_flag_s3, hit_pole_s3, pole_finial_s3, v_bottom_s3, is_ground_s3, in_ground_shad_s3;
+    reg       hsync_s3, vsync_s3, visible_s3;
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            is_top_half_s4     <= 1'b0;
-            is_white_emblem_s4 <= 1'b0;
-            hit_flag_s4        <= 1'b0;
-            hit_pole_s4        <= 1'b0;
-            pole_finial_s4     <= 1'b0;
-            pole_shade_s4      <= 2'd0;
-            v_bottom_s4        <= 1'b0;
-            is_ground_s4       <= 1'b0;
-            in_ground_shad_s4  <= 1'b0;
-            shade_s4           <= 5'd31;
-            bayer4_s4          <= 4'd0;
-            hsync_s4           <= 1'b1;
-            vsync_s4           <= 1'b1;
-            visible_s4         <= 1'b0;
+            is_top_half_s3     <= 1'b0;
+            is_white_emblem_s3 <= 1'b0;
+            hit_flag_s3        <= 1'b0;
+            hit_pole_s3        <= 1'b0;
+            pole_finial_s3     <= 1'b0;
+            pole_shade_s3      <= 2'd0;
+            v_bottom_s3        <= 1'b0;
+            is_ground_s3       <= 1'b0;
+            in_ground_shad_s3  <= 1'b0;
+            shade_s3           <= 5'd31;
+            hsync_s3           <= 1'b1;
+            vsync_s3           <= 1'b1;
+            visible_s3         <= 1'b0;
         end else begin
-            is_top_half_s4     <= is_top_half_c;
-            is_white_emblem_s4 <= is_white_emblem_c;
-            hit_flag_s4        <= hit_flag_s3;
-            hit_pole_s4        <= hit_pole_s3;
-            pole_finial_s4     <= pole_finial_s3;
-            pole_shade_s4      <= pole_shade_s3;
-            v_bottom_s4        <= v_bottom_s3;
-            is_ground_s4       <= is_ground_s3;
-            in_ground_shad_s4  <= in_ground_shad_s3;
-            shade_s4           <= shade_s3;
-            bayer4_s4          <= bayer4_s3;
-            hsync_s4           <= hsync_s3;
-            vsync_s4           <= vsync_s3;
-            visible_s4         <= visible_s3;
+            is_top_half_s3     <= is_top_half_c;
+            is_white_emblem_s3 <= is_white_emblem_c;
+            hit_flag_s3        <= hit_flag_c;
+            hit_pole_s3        <= hit_pole_s2;
+            pole_finial_s3     <= pole_finial_s2;
+            pole_shade_s3      <= pole_shade_s2;
+            v_bottom_s3        <= v_bottom_s2;
+            is_ground_s3       <= is_ground_s2;
+            in_ground_shad_s3  <= in_ground_shad_c;
+            shade_s3           <= shade_s2;
+            hsync_s3           <= hsync_s2;
+            vsync_s3           <= vsync_s2;
+            visible_s3         <= visible_s2;
         end
     end
 
-    // -------------------------------------------------------------------------
-    // 4x4 Bayer-Dithered RGB222 Output & Ground Shadow
-    // -------------------------------------------------------------------------
-    wire [1:0] dith_val = (shade_s4 == 5'd31) ? 2'b11 :
-                          (shade_s4[4]) ? (2'b10 + {1'b0, (shade_s4[3:0] > bayer4_s4)}) :
-                                          (2'b01 + {1'b0, (shade_s4[3:0] > bayer4_s4)});
+    wire [1:0] bxy      = h_count[1:0] ^ v_count[1:0];
+    wire [3:0] bayer4   = {bxy[0], v_count[0], bxy[1], v_count[1]};
+    wire [1:0] dith_val = (shade_s3 == 5'd31) ? 2'b11 :
+                          (shade_s3[4]) ? (2'b10 + {1'b0, (shade_s3[3:0] > bayer4)}) :
+                                          (2'b01 + {1'b0, (shade_s3[3:0] > bayer4)});
 
     reg [1:0] r, g, b;
     always @(*) begin
-        if (!visible_s4) begin
+        if (!visible_s3) begin
             r = 2'b00; g = 2'b00; b = 2'b00;
-        end else if (hit_flag_s4) begin
-            if (!is_top_half_s4 || is_white_emblem_s4) begin
+        end else if (hit_flag_s3) begin
+            if (!is_top_half_s3 || is_white_emblem_s3) begin
                 r = dith_val;
                 g = dith_val;
                 b = dith_val;
@@ -469,25 +398,25 @@ module tt_um_jack065_sg_flag (
                 g = 2'b00;
                 b = 2'b00;
             end
-        end else if (hit_pole_s4) begin
-            if (pole_finial_s4) begin
+        end else if (hit_pole_s3) begin
+            if (pole_finial_s3) begin
                 r = 2'b11;
-                g = (pole_shade_s4 == 2'b11) ? 2'b11 : 2'b10;
-                b = (pole_shade_s4 == 2'b11) ? 2'b01 : 2'b00;
+                g = (pole_shade_s3 == 2'b11) ? 2'b11 : 2'b10;
+                b = (pole_shade_s3 == 2'b11) ? 2'b01 : 2'b00;
             end else begin
-                r = pole_shade_s4;
-                g = pole_shade_s4;
-                b = pole_shade_s4;
+                r = pole_shade_s3;
+                g = pole_shade_s3;
+                b = pole_shade_s3;
             end
-        end else if (is_ground_s4) begin
-            if (in_ground_shad_s4) begin
+        end else if (is_ground_s3) begin
+            if (in_ground_shad_s3) begin
                 r = 2'b00; g = 2'b01; b = 2'b00;
             end else begin
                 r = 2'b01; g = 2'b10; b = 2'b00;
             end
         end else begin
             r = 2'b01;
-            g = v_bottom_s4 ? 2'b11 : 2'b10;
+            g = v_bottom_s3 ? 2'b11 : 2'b10;
             b = 2'b11;
         end
     end
@@ -497,20 +426,16 @@ module tt_um_jack065_sg_flag (
         if (!rst_n) begin
             uo_out_reg <= 8'b1000_1000;
         end else begin
-            uo_out_reg <= {hsync_s4, b[0], g[0], r[0], vsync_s4, b[1], g[1], r[1]};
+            uo_out_reg <= {hsync_s3, b[0], g[0], r[0], vsync_s3, b[1], g[1], r[1]};
         end
     end
 
     assign uo_out = uo_out_reg;
 
-    // Sink unused bits to satisfy Verilator UNUSEDSIGNAL
-    wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle1_c[0], wave_angle2_c[0], cos_angle1_c[0], cos_angle2_c[0], slope_att_s[0], prod_s2[6:0], v_raw_s[10:8], sh_v_s[10:0], v_count[9], v_count[2], gust_amp[2:0], lfsr[15:4], u_minus_48[2:0], 1'b0};
+    wire _unused = &{ena, ui_in[7:4], uio_in, wave_angle1_c[0], wave_angle2_c[0], wave_s_c[0], env_u_c[0], cos_angle1_c[0], cos_angle2_c[6:0], slope_att_s[0], prod_s2[4:0], v_raw_s[10:8], sh_v_s[10:0], v_count[9], v_count[2], gust_amp[2:0], lfsr[15:4], u_minus_48[2:0], 1'b0};
 
 endmodule
 
-// =============================================================================
-// Compact Horizontally-Symmetric 5-Pointed Star Evaluator (15x15 -> 15x8 ROM)
-// =============================================================================
 module sg_star_eval (
     input  wire [8:0] u,
     input  wire [7:0] v,
@@ -530,7 +455,6 @@ module sg_star_eval (
     wire [3:0] col = col_full[3:0];
     wire [3:0] row = row_full[3:0];
 
-    // Fold horizontally around center column (col == 7 -> dist_c == 0)
     wire [3:0] dist_c_full = (col >= 4'd7) ? (col - 4'd7) : (4'd7 - col);
     wire [2:0] dist_c      = dist_c_full[2:0];
 
