@@ -4,7 +4,7 @@ project:
   title:        "Waving Singapore Flag"      # Project title
   author:       "jack065"      # Your name
   discord:      "y0dar"      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Its a waving singapore flag with ray marching"      # One line description of what your project does
+  description:  "Waving Singapore flag in 640x480 VGA with 3D cloth shading, LFSR wind gusts, and ground shadow"
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     25175000       # Clock frequency in Hz (or 0 if not applicable)
 
@@ -24,7 +24,7 @@ pinout:
   # Inputs
   ui[0]: "flag speed control"
   ui[1]: "flag speed control"
-  ui[2]: "enable ray marching"
+  ui[2]: "enable 3D wave and shading"
   ui[3]: "enable a flag pole"
   ui[4]: ""
   ui[5]: ""
